@@ -1,0 +1,7 @@
+{
+  "name": "SecondThought",
+  "description": "A calm and emotionally intelligent decision-reflection assistant that helps you pause and understand the risks before acting.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
