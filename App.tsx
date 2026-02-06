@@ -66,6 +66,7 @@ const App: React.FC = () => {
   // Audio State
   const [isLive, setIsLive] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const liveSessionRef = useRef<any>(null);
   const nextStartTimeRef = useRef(0);
@@ -135,13 +136,16 @@ const App: React.FC = () => {
       stopLiveSession();
       return;
     }
+    setErrorMessage(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const inputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
       const outputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
       audioContextRef.current = outputCtx;
+      
       setIsLive(true);
       nextStartTimeRef.current = 0;
+      
       const sessionPromise = geminiRef.current.connectLive({
         onopen: () => {
           const source = inputCtx.createMediaStreamSource(stream);
@@ -180,12 +184,31 @@ const App: React.FC = () => {
             nextStartTimeRef.current = 0;
           }
         },
-        onerror: (e) => { console.error("Live Error:", e); stopLiveSession(); },
+        onerror: (e: any) => { 
+          console.error("Live Error Event:", e);
+          const msg = e?.message || "";
+          if (msg.toLowerCase().includes("region not supported")) {
+            setErrorMessage("Voice reflection is not currently supported in your region.");
+          } else if (msg.toLowerCase().includes("network error") || msg.toLowerCase().includes("xhr")) {
+            setErrorMessage("A network error occurred. Please check your connection and try again.");
+          } else {
+            setErrorMessage("The voice session encountered an unexpected error.");
+          }
+          stopLiveSession(); 
+        },
         onclose: () => { stopLiveSession(); }
       });
       liveSessionRef.current = await sessionPromise;
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to start live session:", err);
+      const msg = err?.message || "";
+      if (msg.toLowerCase().includes("region not supported")) {
+        setErrorMessage("Voice reflection is not currently supported in your region.");
+      } else if (msg.toLowerCase().includes("network error") || msg.toLowerCase().includes("xhr")) {
+        setErrorMessage("Connection failed. Please check your network or try again later.");
+      } else {
+        setErrorMessage("Could not initiate the voice session. Please ensure microphone access is granted.");
+      }
       setIsLive(false);
     }
   };
@@ -240,12 +263,13 @@ const App: React.FC = () => {
     setProjection30(result.projection30Days.map((s, i) => ({ day: `Day ${i * 5 + 5}`, score: s })));
   };
 
-  const handleGuidanceSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!guidanceInputValue.trim() || isGuidanceTyping) return;
-    const userMsg: ChatBotMessage = { role: 'user', parts: [guidanceInputValue] };
+  const handleGuidanceSubmit = async (e?: React.FormEvent, predefinedMessage?: string) => {
+    if (e) e.preventDefault();
+    const message = predefinedMessage || guidanceInputValue.trim();
+    if (!message || isGuidanceTyping) return;
+    const userMsg: ChatBotMessage = { role: 'user', parts: [message] };
     setGuidanceHistory(prev => [...prev, userMsg]);
-    setGuidanceInputValue('');
+    if (!predefinedMessage) setGuidanceInputValue('');
     setIsGuidanceTyping(true);
     try {
       const response = await geminiRef.current.askGeneralQuestion(userMsg.parts[0], guidanceHistory);
@@ -268,6 +292,13 @@ const App: React.FC = () => {
   };
 
   const tensionLabel = getTensionLabel(currentTension);
+
+  const quickGuidanceActions = [
+    { label: "🧘 Grounding Exercise", message: "I'm feeling overwhelmed. Can we do a grounding exercise like the 5-4-3-2-1 technique?" },
+    { label: "⚖️ Structured Decision", message: "I have a complex decision to make. Can we use a structured framework like pros/cons or the 10-10-10 rule?" },
+    { label: "🤝 Conflict Resolution", message: "I'm having a conflict with someone and need help navigating the emotions and conversation." },
+    { label: "🥀 Processing Grief", message: "I'm processing a loss and need a safe space to reflect on honor and the weight I'm carrying." },
+  ];
 
   return (
     <div className="flex flex-col min-h-screen md:h-screen max-w-[1400px] mx-auto border-x border-slate-900 shadow-2xl bg-slate-950 font-sans md:overflow-hidden relative">
@@ -305,6 +336,21 @@ const App: React.FC = () => {
 
       <main className="flex-1 flex flex-col md:flex-row md:overflow-hidden">
         <section className="flex-none h-[75vh] md:h-full md:flex-1 flex flex-col border-b md:border-b-0 md:border-r border-slate-900 overflow-hidden relative">
+          
+          {errorMessage && (
+            <div className="bg-amber-500/10 border-b border-amber-500/20 px-6 py-3 flex items-center justify-between animate-in slide-in-from-top duration-300">
+              <div className="flex items-center gap-3">
+                <span className="text-amber-500 text-lg">⚠️</span>
+                <p className="text-xs text-amber-200 font-medium">{errorMessage}</p>
+              </div>
+              <button onClick={() => setErrorMessage(null)} className="text-slate-500 hover:text-slate-300 transition-colors">
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          )}
+
           {isLive && (
             <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-center pointer-events-none">
               <div className="bg-indigo-600/90 text-white px-4 py-2 rounded-full text-xs font-bold flex items-center gap-3 shadow-xl backdrop-blur-md">
@@ -456,7 +502,7 @@ const App: React.FC = () => {
       {isGuidanceOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
           <div className="w-full max-w-lg h-[80vh] bg-slate-900 border border-slate-800 rounded-[2.5rem] shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-300">
-            <header className="p-6 border-b border-slate-800 flex justify-between items-center">
+            <header className="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-900/50 backdrop-blur-md sticky top-0 z-10">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-indigo-500/20 flex items-center justify-center text-indigo-400">💡</div>
                 <h2 className="text-lg font-bold text-slate-200">Guidance Assistant</h2>
@@ -469,46 +515,64 @@ const App: React.FC = () => {
             </header>
             <div ref={guidanceScrollRef} className="flex-1 overflow-y-auto p-6 space-y-4">
               {guidanceHistory.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-40">
-                  <div className="text-4xl">💭</div>
-                  <p className="text-sm font-light">Ask anything about mindfulness, decision-making, or wisdom.</p>
+                <div className="h-full flex flex-col items-center justify-center text-center space-y-6">
+                  <div className="space-y-2 opacity-60">
+                    <div className="text-5xl">💭</div>
+                    <p className="text-sm font-light">I'm a clear mirror for your mind. How can I assist today?</p>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 gap-2 w-full max-w-sm">
+                    <h3 className="text-[10px] uppercase font-bold text-slate-600 tracking-widest mb-2">Quick Start Pathways</h3>
+                    {quickGuidanceActions.map((action, i) => (
+                      <button
+                        key={i}
+                        onClick={() => handleGuidanceSubmit(undefined, action.message)}
+                        className="px-4 py-3 bg-slate-800/50 border border-slate-800 hover:border-indigo-500/50 hover:bg-slate-800 text-slate-300 text-xs font-medium rounded-xl text-left transition-all flex items-center gap-3"
+                      >
+                        <span className="text-lg">{action.label.split(' ')[0]}</span>
+                        <span>{action.label.split(' ').slice(1).join(' ')}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
-                guidanceHistory.map((m, idx) => (
-                  <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[90%] p-4 rounded-2xl text-sm leading-relaxed ${
-                      m.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'
-                    }`}>
-                      {m.parts[0]}
+                <>
+                  {guidanceHistory.map((m, idx) => (
+                    <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`max-w-[90%] p-4 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
+                        m.role === 'user' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-slate-800 text-slate-300 border border-slate-700/50 shadow-md'
+                      }`}>
+                        {m.parts[0]}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  ))}
+                </>
               )}
               {isGuidanceTyping && (
                 <div className="flex justify-start">
-                  <div className="bg-slate-800 p-4 rounded-2xl flex gap-1 items-center">
-                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse" />
-                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse [animation-delay:0.2s]" />
-                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse [animation-delay:0.4s]" />
+                  <div className="bg-slate-800 p-4 rounded-2xl flex gap-1 items-center border border-slate-700/50 shadow-md">
+                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce" />
+                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce [animation-delay:0.2s]" />
+                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce [animation-delay:0.4s]" />
                   </div>
                 </div>
               )}
             </div>
-            <footer className="p-6 border-t border-slate-800">
+            <footer className="p-6 border-t border-slate-800 bg-slate-950/20">
               <form onSubmit={handleGuidanceSubmit} className="relative">
                 <input 
                   type="text" 
                   value={guidanceInputValue}
                   onChange={(e) => setGuidanceInputValue(e.target.value)}
-                  placeholder="Ask for guidance..."
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 pr-12 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-indigo-500/50"
+                  placeholder="Ask for guidance, an exercise, or a mirror..."
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-4 pr-12 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50 transition-all"
                 />
                 <button 
                   type="submit" 
-                  disabled={isGuidanceTyping}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-indigo-600 text-white rounded-lg disabled:opacity-30"
+                  disabled={isGuidanceTyping || !guidanceInputValue.trim()}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg disabled:opacity-20 disabled:bg-slate-700 transition-all active:scale-90"
                 >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                   </svg>
                 </button>
@@ -519,11 +583,12 @@ const App: React.FC = () => {
       )}
       
       {isSpeaking && (
-        <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-indigo-600 text-white px-4 py-2 rounded-full text-xs font-bold animate-pulse shadow-2xl z-50 flex items-center gap-2">
-          <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
+        <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-indigo-600 text-white px-5 py-3 rounded-full text-xs font-bold animate-pulse shadow-2xl z-50 flex items-center gap-3 backdrop-blur-md">
+          <div className="flex gap-1 h-3 items-center">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="w-1 bg-white rounded-full animate-bounce" style={{ height: '100%', animationDelay: `${i*0.15}s` }} />
+            ))}
+          </div>
           Speaking Reflection...
         </div>
       )}

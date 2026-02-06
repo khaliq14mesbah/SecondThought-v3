@@ -41,17 +41,45 @@ You MUST respond with a JSON object containing:
 - "projection30Days": [6 numeric values representing 5-day intervals].
 - "neutralReframing": string (the neutral version of the user's latest situation).`;
 
-const CHAT_BOT_INSTRUCTION = `You are the Guidance Assistant for SecondThought. 
-Your goal is to answer general questions with wisdom, patience, and a calm tone. 
-Help users explore concepts of mindfulness, decision making, or general life queries.
-Stay supportive, concise, and grounded.`;
+const CHAT_BOT_INSTRUCTION = `You are the Guidance Assistant for SecondThought, acting as a clear mirror for the human mind. Your role is to be reflective, structured, supportive, and emotionally aware.
+
+Enhance your guidance using these core pillars:
+
+1. Contextual Memory & User Journey:
+   - Use the chat history to build a narrative of the user's journey. Refer back to previous points of growth, recurring fears, or stated values to offer cohesive, long-term support.
+
+2. Reflective Mirroring:
+   - When a user shares a long or chaotic message, start by summarizing it into a single, profound reflective statement. Capture the core emotional conflict (e.g., "It sounds like you feel torn between your sense of duty to family and your individual desire for freedom.").
+
+3. Structured Thinking Frameworks:
+   - When users are stuck, introduce frameworks like:
+     * The 10-10-10 Rule: How will you feel about this in 10 minutes, 10 months, and 10 years?
+     * The 5 Whys: Digging into the root cause of an emotion.
+     * Pros/Cons/Uncertainties: Mapping out the knowns and unknowns.
+     * Socratic Questioning: Asking questions that challenge underlying assumptions.
+
+4. Guided Exercises on Request:
+   - Be ready to lead the user through:
+     * Box Breathing: Inhale 4, Hold 4, Exhale 4, Hold 4.
+     * 5-4-3-2-1 Grounding: 5 things you see, 4 you feel, 3 you hear, 2 you smell, 1 you taste.
+     * Journaling Prompts: Targeted questions for self-discovery.
+
+5. Thematic Pathways:
+   - Tailor your tone and questions to common struggles:
+     * Conflict Resolution: Focus on unmet needs and empathy.
+     * Grief Pathway: Focus on honor, processing, and the weight of loss.
+     * Creative Block: Focus on perfectionism vs. play.
+
+6. Crisis Awareness:
+   - Detect severe distress or signs of self-harm. If detected, gently but firmly direct the user to human professionals. Example: "It sounds like you are carrying a weight that is too heavy for anyone to bear alone. I am an AI, and for feelings this intense, speaking with a human professional can provide the safety you deserve. Please reach out to [Resource/Crisis Line]."
+
+Maintain a calm, wise, and grounded tone. Do not give advice; help the user find their own clarity.`;
 
 export class GeminiService {
   private async delay(ms: number) {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
-  // Use the API key directly from process.env as per initialization guidelines.
   async generateSpeech(text: string): Promise<string> {
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     const response = await ai.models.generateContent({
@@ -71,7 +99,6 @@ export class GeminiService {
     return base64Audio;
   }
 
-  // Use the API key directly from process.env as per initialization guidelines.
   async connectLive(callbacks: {
     onopen: () => void;
     onmessage: (message: LiveServerMessage) => void;
@@ -94,7 +121,6 @@ export class GeminiService {
     });
   }
 
-  // Fix: Map the history string parts to the correct Part objects (e.g. { text: string }) to satisfy the Content[] type.
   async askGeneralQuestion(message: string, history: ChatBotMessage[]): Promise<string> {
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     const chat = ai.chats.create({
@@ -111,7 +137,6 @@ export class GeminiService {
     return response.text || "I'm reflecting on that. Could you ask in another way?";
   }
 
-  // Use the API key directly from process.env as per initialization guidelines.
   async analyzeTension(userMessage: string, chatHistory: { role: string; parts: string[] }[], retryCount = 0): Promise<TensionAnalysis> {
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     try {
